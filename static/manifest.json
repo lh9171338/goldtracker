@@ -1,0 +1,21 @@
+{
+    "name": "GoldTracker",
+    "short_name": "黄金记账",
+    "description": "黄金交易记录管理应用",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#f5f0e1",
+    "theme_color": "#d4af37",
+    "icons": [
+      {
+        "src": "/static/icon-192.png",
+        "sizes": "192x192",
+        "type": "image/png"
+      },
+      {
+        "src": "/static/icon-512.png",
+        "sizes": "512x512",
+        "type": "image/png"
+      }
+    ]
+}
