@@ -851,7 +851,7 @@ header {
     <button class="secondary" onclick="triggerImport()">📥 导入</button>
     <button class="secondary" onclick="exportData()">📤 导出</button>
     <input type="file" id="importFile" accept=".xlsx,.csv,.json,.jsonl" style="display:none" onchange="importData(this.files[0])">
-    <select id="exportFormat" style="padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: #fff;">
+    <select id="exportFormat">
       <option value="xlsx">Excel</option>
       <option value="csv">CSV</option>
       <option value="json">JSON</option>
@@ -1155,9 +1155,14 @@ function triggerImport() {
   document.getElementById('importFile').click();
 }
 
-// 导入数据（支持 xlsx/csv/json/jsonl）
+// 导入数据（覆盖模式，支持 xlsx/csv/json/jsonl）
 async function importData(file) {
   if (!file) return;
+  
+  if (!confirm('导入将覆盖现有全部交易记录，确定继续？')) {
+    document.getElementById('importFile').value = '';
+    return;
+  }
   
   const fd = new FormData();
   fd.append('file', file);
@@ -1167,11 +1172,12 @@ async function importData(file) {
     const data = await res.json();
     
     if (res.ok && data.success) {
-      alert(`成功导入 ${data.imported_count} 条记录`);
+      const count = data.imported_count ?? data.count ?? 0;
+      alert(`成功导入 ${count} 条记录（已覆盖原有数据）`);
       loadData();
     } else {
-      const message = data.detail?.message || data.detail || '导入失败';
-      const errors = data.detail?.errors;
+      const message = data.message || data.detail?.message || data.detail || '导入失败';
+      const errors = data.errors || data.detail?.errors;
       if (errors && errors.length > 0) {
         alert(message + '\\n' + errors.slice(0, 5).join('\\n'));
       } else {
@@ -1710,7 +1716,6 @@ function renderChart(data) {
     chartInstance = null;
   }
   
-  const ctx = document.getElementById('statsChart').getContext('2d');
   const chartType = currentFormat === 'bar' ? 'bar' : 'line';
   
   if (!data.labels || data.labels.length === 0) {
@@ -2223,13 +2228,30 @@ def parse_record_from_row(row_idx: int, date_val, quantity_val, buy_price_val, s
     return record, None
 
 
+def parse_json_item(row_idx: int, item: dict):
+    """从 JSON 对象解析记录（兼容中英文字段名）"""
+    date_val = item.get("交易时间")
+    if date_val is None:
+        date_val = item.get("date")
+    quantity_val = item.get("交易数量")
+    if quantity_val is None:
+        quantity_val = item.get("quantity")
+    buy_price_val = item.get("买入价格")
+    if buy_price_val is None:
+        buy_price_val = item.get("buy_price")
+    sell_price_val = item.get("卖出价格")
+    if sell_price_val is None:
+        sell_price_val = item.get("sell_price")
+    return parse_record_from_row(row_idx, date_val, quantity_val, buy_price_val, sell_price_val)
+
+
 @app.post("/api/import")
 async def import_records(
     file: UploadFile = File(...),
     username: str = Depends(get_current_user)
 ):
-    """批量导入交易记录（支持 xlsx/csv/json/jsonl 格式）"""
-    filename = file.filename.lower()
+    """批量导入交易记录（覆盖模式，支持 xlsx/csv/json/jsonl 格式）"""
+    filename = (file.filename or "").lower()
     content = await file.read()
     
     records_to_import = []
@@ -2282,12 +2304,7 @@ async def import_records(
                 return {"success": False, "message": "JSON 格式错误：应为数组格式"}
             
             for row_idx, item in enumerate(data, start=1):
-                date_val = item.get("交易时间") or item.get("date")
-                quantity_val = item.get("交易数量") or item.get("quantity")
-                buy_price_val = item.get("买入价格") or item.get("buy_price")
-                sell_price_val = item.get("卖出价格") or item.get("sell_price")
-                
-                record, error = parse_record_from_row(row_idx, date_val, quantity_val, buy_price_val, sell_price_val)
+                record, error = parse_json_item(row_idx, item)
                 
                 if error:
                     errors.append(error)
@@ -2309,12 +2326,7 @@ async def import_records(
                     errors.append(f"第 {row_idx} 行: JSON 解析错误")
                     continue
                 
-                date_val = item.get("交易时间") or item.get("date")
-                quantity_val = item.get("交易数量") or item.get("quantity")
-                buy_price_val = item.get("买入价格") or item.get("buy_price")
-                sell_price_val = item.get("卖出价格") or item.get("sell_price")
-                
-                record, error = parse_record_from_row(row_idx, date_val, quantity_val, buy_price_val, sell_price_val)
+                record, error = parse_json_item(row_idx, item)
                 
                 if error:
                     errors.append(error)
@@ -2334,12 +2346,18 @@ async def import_records(
     if not records_to_import:
         return {"success": False, "message": "文件中没有有效数据"}
     
-    # 保存导入的记录
+    # 覆盖模式：用导入数据替换全部交易记录
     user_data = load_user_data(username)
-    user_data["records"].extend(records_to_import)
+    user_data["records"] = records_to_import
     save_user_data(username, user_data)
     
-    return {"success": True, "count": len(records_to_import), "message": f"成功导入 {len(records_to_import)} 条记录"}
+    imported_count = len(records_to_import)
+    return {
+        "success": True,
+        "imported_count": imported_count,
+        "count": imported_count,
+        "message": f"成功导入 {imported_count} 条记录"
+    }
 
 
 @app.get("/api/export")
