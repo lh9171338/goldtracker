@@ -860,6 +860,11 @@ header {
     <select id="monthSelect" onchange="loadData()">
       <option value="">全部月份</option>
     </select>
+    <select id="statusSelect" onchange="loadData()">
+      <option value="all">全部</option>
+      <option value="completed">已完成</option>
+      <option value="pending">未完成</option>
+    </select>
   </div>
 
   <!-- 记录列表 -->
@@ -938,6 +943,7 @@ async function loadData() {
     // 获取月份选择
     const monthSelect = document.getElementById('monthSelect');
     const selectedValue = monthSelect.value;
+    const status = document.getElementById('statusSelect').value;
     
     if (selectedValue) {
       const [y, m] = selectedValue.split('/');
@@ -969,7 +975,12 @@ async function loadData() {
     updateMonthSelect(recordsData.available_months, selectedValue);
     
     // 更新记录列表
-    renderRecords(recordsData.records);
+    const filteredRecords = recordsData.records.filter(record => {
+      if (status === 'completed') return record.sell_price !== null;
+      if (status === 'pending') return record.sell_price === null;
+      return true;
+    });
+    renderRecords(filteredRecords);
     
   } catch (err) {
     console.error('加载数据失败:', err);
